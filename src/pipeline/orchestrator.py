@@ -31,12 +31,18 @@ class TranslationPipeline:
             audio_config: Audio configuration dict
         """
         # Audio I/O
+        vad_config = audio_config.get('vad', {})
         self.audio_input = AudioInputStream(
             sample_rate=audio_config['sample_rate'],
             channels=audio_config['channels'],
             sample_width=audio_config['sample_width'],
             chunk_duration_ms=audio_config['chunk_duration_ms'],
-            device_index=audio_config.get('input_device_index')
+            device_index=audio_config.get('input_device_index'),
+            # Voice Activity Detection parameters
+            enable_vad=vad_config.get('enabled', True),
+            speech_threshold=vad_config.get('speech_threshold', 0.02),
+            pause_duration=vad_config.get('pause_duration', 2.0),
+            silence_injection_duration=vad_config.get('silence_injection_duration', 1.0)
         )
 
         self.audio_output = AudioOutputStream(

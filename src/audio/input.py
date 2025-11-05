@@ -1,4 +1,4 @@
-"""Audio input capture with streaming support."""
+"""Audio input capture with streaming support and voice activity detection."""
 
 import pyaudio
 import numpy as np
@@ -17,7 +17,12 @@ class AudioInputStream:
         sample_rate: int = 48000,
         channels: int = 1,
         sample_width: int = 2,
-        chunk_duration_ms: int = 100
+        chunk_duration_ms: int = 100,
+        # Voice Activity Detection parameters
+        enable_vad: bool = True,
+        speech_threshold: float = 0.02,
+        pause_duration: float = 2.0,
+        silence_injection_duration: float = 1.0
     ):
         self.device_index = device_index
         self.sample_rate = sample_rate
@@ -25,6 +30,12 @@ class AudioInputStream:
         self.sample_width = sample_width
         self.chunk_duration_ms = chunk_duration_ms
         self.chunk_size = int(sample_rate * chunk_duration_ms / 1000)
+
+        # Voice Activity Detection parameters
+        self.enable_vad = enable_vad
+        self.speech_threshold = speech_threshold
+        self.pause_duration = pause_duration
+        self.silence_injection_duration = silence_injection_duration
 
         self.pa = pyaudio.PyAudio()
         self.stream: Optional[pyaudio.Stream] = None
@@ -34,6 +45,11 @@ class AudioInputStream:
         self._thread: Optional[threading.Thread] = None
         self._current_level = 0.0
         self._level_callback: Optional[Callable[[float], None]] = None
+
+        # VAD state
+        self._last_speech_time: Optional[float] = None
+        self._in_pause = False
+        self._silence_chunk = np.zeros(self.chunk_size, dtype=np.int16).tobytes()
 
     def start(self, callback: Callable[[bytes, float], None]):
         """Start audio capture.
@@ -75,7 +91,7 @@ class AudioInputStream:
         return (None, pyaudio.paContinue)
 
     def _process_audio(self):
-        """Process audio chunks from queue."""
+        """Process audio chunks from queue with voice activity detection."""
         while self.is_recording:
             try:
                 audio_data, timestamp = self.audio_queue.get(timeout=0.1)
@@ -90,8 +106,45 @@ class AudioInputStream:
                 if self._level_callback:
                     self._level_callback(self._current_level)
 
+                # Voice Activity Detection
+                if self.enable_vad:
+                    current_time = time.time()
+                    is_speech = self._current_level > self.speech_threshold
+
+                    if is_speech:
+                        # Speech detected - reset pause state
+                        self._last_speech_time = current_time
+                        self._in_pause = False
+                    else:
+                        # Silence detected
+                        if self._last_speech_time is not None:
+                            silence_duration = current_time - self._last_speech_time
+
+                            # Check if we've been in pause long enough
+                            if silence_duration >= self.pause_duration and not self._in_pause:
+                                # Pause detected! Inject silence to trigger STT segmentation
+                                self._in_pause = True
+                                print(f"[VAD] Pause detected ({silence_duration:.1f}s), injecting {self.silence_injection_duration}s silence")
+
+                                # Send original audio first
+                                if self.callback:
+                                    self.callback(audio_data, timestamp)
+
+                                # Then inject silence chunks to signal end of utterance
+                                num_silence_chunks = int(
+                                    self.silence_injection_duration * 1000 / self.chunk_duration_ms
+                                )
+                                for i in range(num_silence_chunks):
+                                    silence_timestamp = timestamp + (i + 1) * (self.chunk_duration_ms / 1000.0)
+                                    if self.callback:
+                                        self.callback(self._silence_chunk, silence_timestamp)
+
+                                continue  # Skip normal callback since we already sent it
+
+                # Send audio to callback (if not already sent via VAD)
                 if self.callback:
                     self.callback(audio_data, timestamp)
+
             except queue.Empty:
                 continue
 

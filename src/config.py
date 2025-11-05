@@ -96,7 +96,13 @@ class ConfigManager:
                 "sample_width": 2,
                 "chunk_duration_ms": 100,
                 "input_device_index": None,
-                "output_device_index": None
+                "output_device_index": None,
+                "vad": {
+                    "enabled": True,
+                    "speech_threshold": 0.02,
+                    "pause_duration": 2.0,
+                    "silence_injection_duration": 1.0
+                }
             },
             "translation": {
                 "default_engine": "gemini",

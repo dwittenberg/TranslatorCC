@@ -86,9 +86,9 @@ class StreamingSTTService:
         )
 
         # Generator for audio requests
+        # In newer API versions, only audio data is sent via requests
+        # Config is passed separately
         def request_generator():
-            yield speech.StreamingRecognizeRequest(streaming_config=streaming_config)
-
             while self.is_running:
                 try:
                     chunk, timestamp = self.audio_queue.get(timeout=0.1)
@@ -103,8 +103,10 @@ class StreamingSTTService:
 
         try:
             # Start streaming
+            # Newer versions of google-cloud-speech require config as first parameter
             responses = self.client.streaming_recognize(
-                requests=request_generator(),
+                streaming_config,
+                request_generator(),
                 timeout=1200  # 20 minutes
             )
 

@@ -53,7 +53,10 @@ class TranslationPipeline:
             google_service_account_path=google_service_account,
             style_prompt=style_prompt
         )
-        self.tts_service = TTSService(gemini_api_key=gemini_api_key)
+        self.tts_service = TTSService(
+            gemini_api_key=gemini_api_key,
+            google_service_account_path=google_service_account
+        )
 
         # Metrics
         self.metrics = MetricsCollector()

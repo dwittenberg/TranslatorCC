@@ -7,6 +7,14 @@ import io
 import wave
 import numpy as np
 
+# Try to import Google Cloud TTS, but make it optional
+try:
+    from google.cloud import texttospeech
+    from google.oauth2 import service_account
+    HAS_GOOGLE_TTS = True
+except ImportError:
+    HAS_GOOGLE_TTS = False
+
 
 class TTSService:
     """Handles text-to-speech using Gemini TTS."""
@@ -23,16 +31,30 @@ class TTSService:
         'ru': 'ru-RU'
     }
 
-    def __init__(self, gemini_api_key: str, default_voice: str = 'Laomedeia'):
+    def __init__(self, gemini_api_key: str, default_voice: str = 'Laomedeia',
+                 google_service_account_path: Optional[str] = None):
         """Initialize TTS service.
 
         Args:
             gemini_api_key: Gemini API key
             default_voice: Default voice name ('Rasalgethi' or 'Laomedeia')
+            google_service_account_path: Path to Google Cloud service account JSON (optional)
         """
         genai.configure(api_key=gemini_api_key)
         self.current_voice = default_voice
         self.sample_rate = 48000  # Target sample rate for output
+        self.google_service_account_path = google_service_account_path
+        self.tts_client = None
+
+        # Initialize Google TTS client if available
+        if HAS_GOOGLE_TTS and google_service_account_path:
+            try:
+                credentials = service_account.Credentials.from_service_account_file(
+                    google_service_account_path
+                )
+                self.tts_client = texttospeech.TextToSpeechClient(credentials=credentials)
+            except Exception as e:
+                print(f"Could not initialize Google TTS client: {e}")
 
     def synthesize(
         self,
@@ -90,21 +112,17 @@ class TTSService:
             }
 
     def _synthesize_gemini(self, text: str, language: str, voice_name: str) -> bytes:
-        """Synthesize using Gemini TTS API.
+        """Synthesize using Google Cloud TTS API.
 
-        Note: This is a placeholder. Gemini's TTS might use a different API pattern.
-        You may need to use Google Cloud Text-to-Speech with specific voice names.
+        Note: This uses Google Cloud Text-to-Speech as Gemini's native TTS API
+        structure is not yet fully available.
         """
         try:
-            # Try to use generative AI with audio output
-            # This is experimental and may need adjustment
-
-            # For now, we'll use Google Cloud TTS as Gemini TTS API structure is unclear
-            from google.cloud import texttospeech
-
-            # Initialize client with same credentials
-            # This assumes the service account has TTS permissions
-            client = texttospeech.TextToSpeechClient()
+            # Check if we have TTS client initialized
+            if not self.tts_client:
+                if not HAS_GOOGLE_TTS:
+                    raise ImportError("google-cloud-texttospeech package is not installed")
+                raise RuntimeError("TTS client not initialized. Check service account credentials.")
 
             # Map language to voice
             language_code = self.VOICE_LANGUAGE_PREFERENCES.get(language, 'en-US')
@@ -128,7 +146,7 @@ class TTSService:
                 sample_rate_hertz=self.sample_rate
             )
 
-            response = client.synthesize_speech(
+            response = self.tts_client.synthesize_speech(
                 input=synthesis_input,
                 voice=voice,
                 audio_config=audio_config
@@ -137,7 +155,7 @@ class TTSService:
             return response.audio_content
 
         except Exception as e:
-            print(f"Gemini/Google TTS synthesis error: {e}")
+            print(f"Google TTS synthesis error: {e}")
             # Generate 1 second of silence as fallback
             silence_samples = int(self.sample_rate)
             return np.zeros(silence_samples, dtype=np.int16).tobytes()

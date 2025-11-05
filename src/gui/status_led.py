@@ -73,14 +73,14 @@ class StatusLED(QWidget):
         }
 
         color = colors.get(state, "#cccccc")
-        glow = "box-shadow: 0 0 10px " + color + ";" if state in ["active", "blink"] else ""
+        # Qt StyleSheets don't support box-shadow, so we use border instead
+        border = "border: 3px solid #00ff00;" if state in ["active", "blink"] else "border: 2px solid #333;"
 
         return f"""
             QWidget {{
                 background-color: {color};
                 border-radius: 10px;
-                border: 2px solid #333;
-                {glow}
+                {border}
             }}
         """
 

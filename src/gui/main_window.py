@@ -15,6 +15,7 @@ from ..pipeline.orchestrator import TranslationPipeline
 from ..audio.device_manager import AudioDeviceManager
 from ..storage.exporter import DataExporter
 from .config_dialog import ConfigDialog
+from .status_led import StatusLED
 
 
 class MainWindow(QMainWindow):
@@ -25,6 +26,12 @@ class MainWindow(QMainWindow):
     final_signal = pyqtSignal(str)
     translation_signal = pyqtSignal(str)
     metrics_signal = pyqtSignal()
+
+    # Signals for status LEDs
+    audio_level_signal = pyqtSignal(float)
+    stt_status_signal = pyqtSignal(str)
+    translation_status_signal = pyqtSignal(str)
+    tts_status_signal = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
@@ -66,6 +73,10 @@ class MainWindow(QMainWindow):
         # Control Panel
         control_group = self._create_control_panel()
         main_layout.addWidget(control_group)
+
+        # Status Panel with LEDs
+        status_group = self._create_status_panel()
+        main_layout.addWidget(status_group)
 
         # Text Display
         text_group = self._create_text_display()
@@ -135,6 +146,32 @@ class MainWindow(QMainWindow):
         config_btn = QPushButton("API Konfiguration")
         config_btn.clicked.connect(self._show_config_dialog)
         layout.addWidget(config_btn, 2, 3, 1, 3)
+
+        group.setLayout(layout)
+        return group
+
+    def _create_status_panel(self) -> QGroupBox:
+        """Create status panel with LED indicators."""
+        group = QGroupBox("Komponentenstatus")
+        layout = QHBoxLayout()
+
+        # Audio Input LED with level indicator
+        self.audio_led = StatusLED("Audio\nEingang", show_level=True)
+        layout.addWidget(self.audio_led)
+
+        # STT LED
+        self.stt_led = StatusLED("STT\n(Sprache→Text)")
+        layout.addWidget(self.stt_led)
+
+        # Translation LED
+        self.translation_led = StatusLED("Übersetzung\n(Gemini/GCloud)")
+        layout.addWidget(self.translation_led)
+
+        # TTS LED
+        self.tts_led = StatusLED("TTS\n(Text→Sprache)")
+        layout.addWidget(self.tts_led)
+
+        layout.addStretch()
 
         group.setLayout(layout)
         return group
@@ -232,6 +269,12 @@ class MainWindow(QMainWindow):
         self.translation_signal.connect(self._update_translation_text)
         self.metrics_signal.connect(self._update_metrics_display)
 
+        # Status LED signals
+        self.audio_level_signal.connect(self._update_audio_level)
+        self.stt_status_signal.connect(self._update_stt_status)
+        self.translation_status_signal.connect(self._update_translation_status)
+        self.tts_status_signal.connect(self._update_tts_status)
+
     def _start_metrics_timer(self):
         """Start timer for periodic metrics updates."""
         self.metrics_timer = QTimer()
@@ -325,6 +368,12 @@ class MainWindow(QMainWindow):
             self.pipeline.on_final_result = lambda text: self.final_signal.emit(text)
             self.pipeline.on_translation = lambda text: self.translation_signal.emit(text)
 
+            # Set status callbacks for LEDs
+            self.pipeline.on_audio_level = lambda level: self.audio_level_signal.emit(level)
+            self.pipeline.on_stt_status = lambda status: self.stt_status_signal.emit(status)
+            self.pipeline.on_translation_status = lambda status: self.translation_status_signal.emit(status)
+            self.pipeline.on_tts_status = lambda status: self.tts_status_signal.emit(status)
+
             # Set translation engine
             use_gemini = self.engine_combo.currentText() == "Gemini"
             self.pipeline.set_translation_engine(use_gemini)
@@ -339,6 +388,9 @@ class MainWindow(QMainWindow):
 
             # Start pipeline
             self.pipeline.start(source_lang, target_lang)
+
+            # Set audio LED to idle state
+            self.audio_led.set_state("idle")
 
             # Update UI
             self.start_stop_btn.setText("Stop")
@@ -372,6 +424,13 @@ class MainWindow(QMainWindow):
         """Stop translation pipeline."""
         if self.pipeline:
             self.pipeline.stop()
+
+        # Reset all LEDs
+        self.audio_led.set_state("off")
+        self.audio_led.set_level(0.0)
+        self.stt_led.set_state("off")
+        self.translation_led.set_state("off")
+        self.tts_led.set_state("off")
 
         # Update UI
         self.start_stop_btn.setText("Start")
@@ -411,6 +470,31 @@ class MainWindow(QMainWindow):
         """Update translation text display."""
         self.translated_text.append(text)
         self.translated_text.ensureCursorVisible()
+
+    def _update_audio_level(self, level: float):
+        """Update audio level indicator."""
+        self.audio_led.set_level(level)
+
+    def _update_stt_status(self, status: str):
+        """Update STT status LED."""
+        if status == "active":
+            self.stt_led.blink()
+        else:
+            self.stt_led.set_state(status)
+
+    def _update_translation_status(self, status: str):
+        """Update translation status LED."""
+        if status == "active":
+            self.translation_led.blink()
+        else:
+            self.translation_led.set_state(status)
+
+    def _update_tts_status(self, status: str):
+        """Update TTS status LED."""
+        if status == "active":
+            self.tts_led.blink()
+        else:
+            self.tts_led.set_state(status)
 
     def _update_metrics_display(self):
         """Update metrics display."""

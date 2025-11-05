@@ -32,6 +32,8 @@ class AudioInputStream:
         self.audio_queue = queue.Queue()
         self.callback: Optional[Callable[[bytes, float], None]] = None
         self._thread: Optional[threading.Thread] = None
+        self._current_level = 0.0
+        self._level_callback: Optional[Callable[[float], None]] = None
 
     def start(self, callback: Callable[[bytes, float], None]):
         """Start audio capture.
@@ -77,6 +79,17 @@ class AudioInputStream:
         while self.is_recording:
             try:
                 audio_data, timestamp = self.audio_queue.get(timeout=0.1)
+
+                # Calculate audio level
+                audio_array = np.frombuffer(audio_data, dtype=np.int16)
+                rms = np.sqrt(np.mean(audio_array.astype(np.float32) ** 2))
+                # Normalize to 0.0-1.0 range (assuming 16-bit audio)
+                self._current_level = min(rms / 32768.0, 1.0)
+
+                # Notify level callback
+                if self._level_callback:
+                    self._level_callback(self._current_level)
+
                 if self.callback:
                     self.callback(audio_data, timestamp)
             except queue.Empty:
@@ -112,10 +125,16 @@ class AudioInputStream:
             self.start(callback)
 
     def get_current_level(self) -> float:
-        """Get current audio level (RMS) in dB."""
-        # This would require keeping a small buffer of recent audio
-        # For now, return 0
-        return 0.0
+        """Get current audio level (0.0 to 1.0)."""
+        return self._current_level
+
+    def set_level_callback(self, callback: Optional[Callable[[float], None]]):
+        """Set callback for audio level updates.
+
+        Args:
+            callback: Function called with audio level (0.0 to 1.0) for each chunk
+        """
+        self._level_callback = callback
 
     def close(self):
         """Clean up resources."""

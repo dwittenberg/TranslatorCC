@@ -70,6 +70,12 @@ class TranslationPipeline:
         self.on_translation: Optional[Callable] = None
         self.on_playback_start: Optional[Callable] = None
 
+        # Status callbacks for LED indicators
+        self.on_audio_level: Optional[Callable[[float], None]] = None
+        self.on_stt_status: Optional[Callable[[str], None]] = None
+        self.on_translation_status: Optional[Callable[[str], None]] = None
+        self.on_tts_status: Optional[Callable[[str], None]] = None
+
         # State
         self.is_running = False
 
@@ -97,8 +103,14 @@ class TranslationPipeline:
         # Start audio output
         self.audio_output.start()
 
+        # Set audio level callback
+        if self.on_audio_level:
+            self.audio_input.set_level_callback(self.on_audio_level)
+
         # Start STT service
         self.stt_service.start(callback=self._on_stt_result)
+        if self.on_stt_status:
+            self.on_stt_status("idle")
 
         # Start audio input (which feeds STT)
         self.audio_input.start(callback=self._on_audio_input)
@@ -120,6 +132,14 @@ class TranslationPipeline:
         # Stop audio output
         self.audio_output.stop()
 
+        # Turn off status LEDs
+        if self.on_stt_status:
+            self.on_stt_status("off")
+        if self.on_translation_status:
+            self.on_translation_status("off")
+        if self.on_tts_status:
+            self.on_tts_status("off")
+
     def _on_audio_input(self, audio_data: bytes, timestamp: float):
         """Callback when audio is captured."""
         if self.stt_service and self.is_running:
@@ -129,6 +149,10 @@ class TranslationPipeline:
         """Callback when STT produces a result."""
         if not self.is_running:
             return
+
+        # Blink STT LED to show activity
+        if self.on_stt_status:
+            self.on_stt_status("active")
 
         text = result['text']
         is_final = result['is_final']
@@ -172,6 +196,10 @@ class TranslationPipeline:
             # Translate
             self.metrics.record_translation_start()
 
+            # Blink translation LED
+            if self.on_translation_status:
+                self.on_translation_status("active")
+
             translation_result = self.translation_service.translate(
                 text=text,
                 source_lang=self.source_language,
@@ -194,6 +222,10 @@ class TranslationPipeline:
 
             # Synthesize speech
             self.metrics.record_tts_start()
+
+            # Blink TTS LED
+            if self.on_tts_status:
+                self.on_tts_status("active")
 
             tts_result = self.tts_service.synthesize(
                 text=translated_text,

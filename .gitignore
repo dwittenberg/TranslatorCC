@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+dist/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Configuration & Credentials
+config.json
+*.json
+!config.example.json
+
+# Output files
+output/
+*.srt
+*.csv
+*.jsonl
+
+# OS
+.DS_Store
+Thumbs.db

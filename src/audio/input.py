@@ -1,0 +1,123 @@
+"""Audio input capture with streaming support."""
+
+import pyaudio
+import numpy as np
+import queue
+import threading
+from typing import Callable, Optional
+import time
+
+
+class AudioInputStream:
+    """Captures audio from input device and streams to callback."""
+
+    def __init__(
+        self,
+        device_index: Optional[int] = None,
+        sample_rate: int = 48000,
+        channels: int = 1,
+        sample_width: int = 2,
+        chunk_duration_ms: int = 100
+    ):
+        self.device_index = device_index
+        self.sample_rate = sample_rate
+        self.channels = channels
+        self.sample_width = sample_width
+        self.chunk_duration_ms = chunk_duration_ms
+        self.chunk_size = int(sample_rate * chunk_duration_ms / 1000)
+
+        self.pa = pyaudio.PyAudio()
+        self.stream: Optional[pyaudio.Stream] = None
+        self.is_recording = False
+        self.audio_queue = queue.Queue()
+        self.callback: Optional[Callable[[bytes, float], None]] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, callback: Callable[[bytes, float], None]):
+        """Start audio capture.
+
+        Args:
+            callback: Function called with (audio_data, timestamp) for each chunk
+        """
+        if self.is_recording:
+            return
+
+        self.callback = callback
+        self.is_recording = True
+
+        # Open audio stream
+        self.stream = self.pa.open(
+            format=self.pa.get_format_from_width(self.sample_width),
+            channels=self.channels,
+            rate=self.sample_rate,
+            input=True,
+            input_device_index=self.device_index,
+            frames_per_buffer=self.chunk_size,
+            stream_callback=self._audio_callback
+        )
+
+        self.stream.start_stream()
+
+        # Start processing thread
+        self._thread = threading.Thread(target=self._process_audio, daemon=True)
+        self._thread.start()
+
+    def _audio_callback(self, in_data, frame_count, time_info, status):
+        """PyAudio stream callback."""
+        if status:
+            print(f"Audio input status: {status}")
+
+        timestamp = time.time()
+        self.audio_queue.put((in_data, timestamp))
+
+        return (None, pyaudio.paContinue)
+
+    def _process_audio(self):
+        """Process audio chunks from queue."""
+        while self.is_recording:
+            try:
+                audio_data, timestamp = self.audio_queue.get(timeout=0.1)
+                if self.callback:
+                    self.callback(audio_data, timestamp)
+            except queue.Empty:
+                continue
+
+    def stop(self):
+        """Stop audio capture."""
+        if not self.is_recording:
+            return
+
+        self.is_recording = False
+
+        if self.stream:
+            self.stream.stop_stream()
+            self.stream.close()
+            self.stream = None
+
+        if self._thread:
+            self._thread.join(timeout=2)
+            self._thread = None
+
+    def change_device(self, device_index: int):
+        """Change input device on the fly."""
+        was_recording = self.is_recording
+        callback = self.callback
+
+        if was_recording:
+            self.stop()
+
+        self.device_index = device_index
+
+        if was_recording and callback:
+            self.start(callback)
+
+    def get_current_level(self) -> float:
+        """Get current audio level (RMS) in dB."""
+        # This would require keeping a small buffer of recent audio
+        # For now, return 0
+        return 0.0
+
+    def close(self):
+        """Clean up resources."""
+        self.stop()
+        self.pa.terminate()

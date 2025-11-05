@@ -1,0 +1,24 @@
+{
+  "google_cloud": {
+    "service_account_json": "path/to/your/service-account.json"
+  },
+  "gemini": {
+    "api_key": "your-gemini-api-key-here"
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "channels": 1,
+    "sample_width": 2,
+    "chunk_duration_ms": 100
+  },
+  "translation": {
+    "default_engine": "gemini",
+    "style_prompt": "Übersetze natürlich und in einfacher Sprache, geeignet für Zuhörer in Gottesdiensten."
+  },
+  "tts": {
+    "default_voice": "Laomedeia"
+  },
+  "output": {
+    "base_path": "./output"
+  }
+}

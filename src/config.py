@@ -2,6 +2,7 @@
 
 import json
 import os
+import platform
 from pathlib import Path
 from typing import Dict, Any, Optional
 from cryptography.fernet import Fernet
@@ -22,7 +23,8 @@ class ConfigManager:
     def _setup_encryption(self):
         """Setup encryption using machine-specific key."""
         # Use machine-specific data to generate encryption key
-        machine_id = os.uname().nodename + os.uname().machine
+        # platform.node() and platform.machine() work on Windows, Linux, and macOS
+        machine_id = platform.node() + platform.machine()
         key = base64.urlsafe_b64encode(
             hashlib.sha256(machine_id.encode()).digest()
         )
